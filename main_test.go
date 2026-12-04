@@ -1,0 +1,70 @@
+package main
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"testing"
+)
+
+func do(method, target string) *httptest.ResponseRecorder {
+	rec := httptest.NewRecorder()
+	NewHandler().ServeHTTP(rec, httptest.NewRequest(method, target, nil))
+	return rec
+}
+
+func TestGreeting(t *testing.T) {
+	tests := []struct {
+		name  string
+		query string // raw query string
+		want  string // expected greeting
+	}{
+		{"name given", "name=Ada", "Hello, Ada!"},
+		{"missing name", "", "Hello, world!"},
+		{"empty name", "name=", "Hello, world!"},
+		{"spaces only", "name=%20%20%20", "Hello, world!"},
+		{"tab and newline", "name=%09%0A", "Hello, world!"},
+		{"no-break space only", "name=%C2%A0", "Hello, world!"},
+		{"surrounding spaces trimmed", "name=%20Ada%20", "Hello, Ada!"},
+		{"surrounding no-break spaces trimmed", "name=%C2%A0Ada%C2%A0", "Hello, Ada!"},
+		{"inner whitespace kept", "name=Ada%20Lovelace", "Hello, Ada Lovelace!"},
+		{"accented", "name=" + url.QueryEscape("Zoë"), "Hello, Zoë!"},
+		{"cjk", "name=" + url.QueryEscape("李"), "Hello, 李!"},
+		{"slash", "name=" + url.QueryEscape("a/b"), "Hello, a/b!"},
+		{"ampersand", "name=" + url.QueryEscape("a&b"), "Hello, a&b!"},
+		{"quote", "name=" + url.QueryEscape(`a"b`), `Hello, a"b!`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := do(http.MethodGet, "/hello?"+tc.query)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200", rec.Code)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+				t.Fatalf("Content-Type = %q, want application/json", ct)
+			}
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
+			}
+			if len(body) != 1 || body["greeting"] != tc.want {
+				t.Fatalf("body = %v, want greeting %q", body, tc.want)
+			}
+		})
+	}
+}
+
+func TestGreetingExactBody(t *testing.T) {
+	rec := do(http.MethodGet, "/hello?name=Ada")
+	if got, want := rec.Body.String(), `{"greeting":"Hello, Ada!"}`; got != want && got != want+"\n" {
+		t.Fatalf("body = %q, want %q", got, want)
+	}
+}
+
+func TestHeadIsAllowed(t *testing.T) {
+	rec := do(http.MethodHead, "/hello?name=Ada")
+	if rec.Code == http.StatusMethodNotAllowed {
+		t.Fatalf("HEAD /hello returned 405")
+	}
+}
