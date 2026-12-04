@@ -130,6 +130,55 @@ func TestHealth(t *testing.T) {
 	}
 }
 
+func assertJSONError(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) {
+	t.Helper()
+	if rec.Code != wantStatus {
+		t.Fatalf("status = %d, want %d", rec.Code, wantStatus)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
+	}
+	if msg, ok := body["error"].(string); !ok || msg == "" {
+		t.Fatalf("body = %v, want non-empty error field", body)
+	}
+}
+
+func TestMethodNotAllowed(t *testing.T) {
+	for _, path := range []string{"/hello", "/health"} {
+		for _, method := range []string{"POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
+			t.Run(method+" "+path, func(t *testing.T) {
+				rec := do(method, path)
+				assertJSONError(t, rec, http.StatusMethodNotAllowed)
+				if allow := rec.Header().Get("Allow"); !strings.Contains(allow, "GET") {
+					t.Fatalf("Allow = %q, want it to list GET", allow)
+				}
+			})
+		}
+	}
+}
+
+func TestNotFound(t *testing.T) {
+	for _, path := range []string{"/nope", "/", "/hello/extra", "/health/"} {
+		for _, method := range []string{"GET", "POST"} {
+			t.Run(method+" "+path, func(t *testing.T) {
+				assertJSONError(t, do(method, path), http.StatusNotFound)
+			})
+		}
+	}
+}
+
+func TestHeadNotMethodNotAllowed(t *testing.T) {
+	for _, path := range []string{"/hello", "/health"} {
+		if code := do(http.MethodHead, path).Code; code == http.StatusMethodNotAllowed {
+			t.Fatalf("HEAD %s returned 405", path)
+		}
+	}
+}
+
 func TestHealthHeadIsAllowed(t *testing.T) {
 	rec := do(http.MethodHead, "/health")
 	if rec.Code == http.StatusMethodNotAllowed {
