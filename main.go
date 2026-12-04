@@ -6,7 +6,11 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"unicode/utf8"
 )
+
+// maxNameRunes is the longest Name accepted, counted in runes after trimming.
+const maxNameRunes = 100
 
 // NewHandler returns the fully routed handler for the service.
 func NewHandler() http.Handler {
@@ -17,6 +21,10 @@ func NewHandler() http.Handler {
 
 func hello(w http.ResponseWriter, r *http.Request) {
 	name := strings.TrimSpace(r.URL.Query().Get("name"))
+	if utf8.RuneCountInString(name) > maxNameRunes {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "name too long"})
+		return
+	}
 	if name == "" {
 		name = "world"
 	}

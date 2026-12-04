@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"testing"
 )
 
@@ -59,6 +60,49 @@ func TestGreetingExactBody(t *testing.T) {
 	rec := do(http.MethodGet, "/hello?name=Ada")
 	if got, want := rec.Body.String(), `{"greeting":"Hello, Ada!"}`; got != want && got != want+"\n" {
 		t.Fatalf("body = %q, want %q", got, want)
+	}
+}
+
+func TestNameLengthLimit(t *testing.T) {
+	rep := strings.Repeat
+	tests := []struct {
+		name     string
+		input    string
+		wantCode int
+		wantName string // name expected in the greeting when 200
+	}{
+		{"100 ascii", rep("a", 100), 200, rep("a", 100)},
+		{"100 e-acute", rep("é", 100), 200, rep("é", 100)},
+		{"100 cjk", rep("李", 100), 200, rep("李", 100)},
+		{"100 padded with whitespace", "  \t" + rep("a", 100) + "  ", 200, rep("a", 100)},
+		{"101 ascii", rep("a", 101), 400, ""},
+		{"101 e-acute", rep("é", 101), 400, ""},
+		{"101 cjk", rep("李", 101), 400, ""},
+		{"101 padded with whitespace", " " + rep("a", 101) + " ", 400, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := do(http.MethodGet, "/hello?name="+url.QueryEscape(tc.input))
+			if rec.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.wantCode)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+				t.Fatalf("Content-Type = %q, want application/json", ct)
+			}
+			var body map[string]string
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
+			}
+			if tc.wantCode == http.StatusOK {
+				if want := "Hello, " + tc.wantName + "!"; len(body) != 1 || body["greeting"] != want {
+					t.Fatalf("body = %v, want greeting %q", body, want)
+				}
+				return
+			}
+			if len(body) != 1 || body["error"] != "name too long" {
+				t.Fatalf("body = %v, want error %q", body, "name too long")
+			}
+		})
 	}
 }
 
