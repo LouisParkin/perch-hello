@@ -16,7 +16,12 @@ const maxNameRunes = 100
 func NewHandler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /hello", hello)
+	mux.HandleFunc("GET /health", health)
 	return mux
+}
+
+func health(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 func hello(w http.ResponseWriter, r *http.Request) {

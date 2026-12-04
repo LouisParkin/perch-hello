@@ -112,3 +112,27 @@ func TestHeadIsAllowed(t *testing.T) {
 		t.Fatalf("HEAD /hello returned 405")
 	}
 }
+
+func TestHealth(t *testing.T) {
+	rec := do(http.MethodGet, "/health")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200", rec.Code)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var body map[string]string
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
+	}
+	if len(body) != 1 || body["status"] != "ok" {
+		t.Fatalf("body = %v, want {status: ok}", body)
+	}
+}
+
+func TestHealthHeadIsAllowed(t *testing.T) {
+	rec := do(http.MethodHead, "/health")
+	if rec.Code == http.StatusMethodNotAllowed {
+		t.Fatalf("HEAD /health returned 405")
+	}
+}
