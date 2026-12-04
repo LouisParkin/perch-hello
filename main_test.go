@@ -15,6 +15,23 @@ func do(method, target string) *httptest.ResponseRecorder {
 	return rec
 }
 
+// assertJSON checks the status and JSON content type, and returns the decoded
+// JSON object body.
+func assertJSON(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) map[string]any {
+	t.Helper()
+	if rec.Code != wantStatus {
+		t.Fatalf("status = %d, want %d", rec.Code, wantStatus)
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json", ct)
+	}
+	var body map[string]any
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
+	}
+	return body
+}
+
 func TestGreeting(t *testing.T) {
 	tests := []struct {
 		name  string
@@ -38,17 +55,7 @@ func TestGreeting(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			rec := do(http.MethodGet, "/hello?"+tc.query)
-			if rec.Code != http.StatusOK {
-				t.Fatalf("status = %d, want 200", rec.Code)
-			}
-			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-				t.Fatalf("Content-Type = %q, want application/json", ct)
-			}
-			var body map[string]string
-			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-				t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
-			}
+			body := assertJSON(t, do(http.MethodGet, "/hello?"+tc.query), http.StatusOK)
 			if len(body) != 1 || body["greeting"] != tc.want {
 				t.Fatalf("body = %v, want greeting %q", body, tc.want)
 			}
@@ -83,16 +90,7 @@ func TestNameLengthLimit(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := do(http.MethodGet, "/hello?name="+url.QueryEscape(tc.input))
-			if rec.Code != tc.wantCode {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.wantCode)
-			}
-			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-				t.Fatalf("Content-Type = %q, want application/json", ct)
-			}
-			var body map[string]string
-			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-				t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
-			}
+			body := assertJSON(t, rec, tc.wantCode)
 			if tc.wantCode == http.StatusOK {
 				if want := "Hello, " + tc.wantName + "!"; len(body) != 1 || body["greeting"] != want {
 					t.Fatalf("body = %v, want greeting %q", body, want)
@@ -114,17 +112,7 @@ func TestHeadIsAllowed(t *testing.T) {
 }
 
 func TestHealth(t *testing.T) {
-	rec := do(http.MethodGet, "/health")
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want 200", rec.Code)
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-		t.Fatalf("Content-Type = %q, want application/json", ct)
-	}
-	var body map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
-	}
+	body := assertJSON(t, do(http.MethodGet, "/health"), http.StatusOK)
 	if len(body) != 1 || body["status"] != "ok" {
 		t.Fatalf("body = %v, want {status: ok}", body)
 	}
@@ -132,16 +120,7 @@ func TestHealth(t *testing.T) {
 
 func assertJSONError(t *testing.T, rec *httptest.ResponseRecorder, wantStatus int) {
 	t.Helper()
-	if rec.Code != wantStatus {
-		t.Fatalf("status = %d, want %d", rec.Code, wantStatus)
-	}
-	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
-		t.Fatalf("Content-Type = %q, want application/json", ct)
-	}
-	var body map[string]any
-	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
-		t.Fatalf("invalid JSON %q: %v", rec.Body.String(), err)
-	}
+	body := assertJSON(t, rec, wantStatus)
 	if msg, ok := body["error"].(string); !ok || msg == "" {
 		t.Fatalf("body = %v, want non-empty error field", body)
 	}
